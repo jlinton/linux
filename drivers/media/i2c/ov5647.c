@@ -1132,19 +1132,19 @@ handler_free:
 	return sensor->ctrls.error;
 }
 
-static int ov5647_parse_dt(struct ov5647 *sensor, struct device_node *np)
+static int ov5647_parse_dt(struct ov5647 *sensor, struct device *dev)
 {
 	struct v4l2_fwnode_endpoint bus_cfg = {
 		.bus_type = V4L2_MBUS_CSI2_DPHY,
 	};
-	struct device_node *ep __free(device_node) =
-		of_graph_get_endpoint_by_regs(np, 0, -1);
+	struct fwnode_handle *ep __free(fwnode_handle) =
+		fwnode_graph_get_endpoint_by_id(dev_fwnode(dev), 0, 0, 0);
 	int ret;
 
 	if (!ep)
 		return -EINVAL;
 
-	ret = v4l2_fwnode_endpoint_parse(of_fwnode_handle(ep), &bus_cfg);
+	ret = v4l2_fwnode_endpoint_parse(ep, &bus_cfg);
 	if (ret)
 		return ret;
 
@@ -1156,7 +1156,6 @@ static int ov5647_parse_dt(struct ov5647 *sensor, struct device_node *np)
 
 static int ov5647_probe(struct i2c_client *client)
 {
-	struct device_node *np = client->dev.of_node;
 	struct device *dev = &client->dev;
 	struct ov5647 *sensor;
 	struct v4l2_subdev *sd;
@@ -1167,8 +1166,8 @@ static int ov5647_probe(struct i2c_client *client)
 	if (!sensor)
 		return -ENOMEM;
 
-	if (IS_ENABLED(CONFIG_OF) && np) {
-		ret = ov5647_parse_dt(sensor, np);
+	if (dev_fwnode(dev)) {
+		ret = ov5647_parse_dt(sensor, dev);
 		if (ret) {
 			dev_err(dev, "DT parsing error: %d\n", ret);
 			return ret;

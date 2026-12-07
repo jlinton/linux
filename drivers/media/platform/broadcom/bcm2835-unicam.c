@@ -2527,7 +2527,7 @@ static int unicam_async_nf_init(struct unicam_device *unicam)
 	struct v4l2_async_connection *asc;
 	int ret;
 
-	ret = of_property_read_u32(unicam->dev->of_node, "brcm,num-data-lanes",
+	ret = device_property_read_u32(unicam->dev, "brcm,num-data-lanes",
 				   &unicam->max_data_lanes);
 	if (ret < 0) {
 		dev_err(unicam->dev, "Missing %s DT property\n",
@@ -2674,26 +2674,30 @@ static int unicam_probe(struct platform_device *pdev)
 	unicam->dev = &pdev->dev;
 	platform_set_drvdata(pdev, unicam);
 
-	unicam->base = devm_platform_ioremap_resource_byname(pdev, "unicam");
+	unicam->base = pdev->dev.of_node ?
+		devm_platform_ioremap_resource_byname(pdev, "unicam") :
+		devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(unicam->base)) {
 		ret = PTR_ERR(unicam->base);
 		goto err_unicam_put;
 	}
 
-	unicam->clk_gate_base = devm_platform_ioremap_resource_byname(pdev, "cmi");
+	unicam->clk_gate_base = pdev->dev.of_node ?
+		devm_platform_ioremap_resource_byname(pdev, "cmi") :
+		devm_platform_ioremap_resource(pdev, 1);
 	if (IS_ERR(unicam->clk_gate_base)) {
 		ret = PTR_ERR(unicam->clk_gate_base);
 		goto err_unicam_put;
 	}
 
-	unicam->clock = devm_clk_get(&pdev->dev, "lp");
+	unicam->clock = devm_clk_get_optional(&pdev->dev, "lp");
 	if (IS_ERR(unicam->clock)) {
 		dev_err(unicam->dev, "Failed to get lp clock\n");
 		ret = PTR_ERR(unicam->clock);
 		goto err_unicam_put;
 	}
 
-	unicam->vpu_clock = devm_clk_get(&pdev->dev, "vpu");
+	unicam->vpu_clock = devm_clk_get_optional(&pdev->dev, "vpu");
 	if (IS_ERR(unicam->vpu_clock)) {
 		dev_err(unicam->dev, "Failed to get vpu clock\n");
 		ret = PTR_ERR(unicam->vpu_clock);

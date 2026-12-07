@@ -424,9 +424,8 @@ static int xhci_generic_plat_probe(struct platform_device *pdev)
 			return ret;
 	}
 
-	if (pdev->dev.of_node)
-		priv_match = of_device_get_match_data(&pdev->dev);
-	else
+	priv_match = device_get_match_data(&pdev->dev);
+	if (!priv_match)
 		priv_match = dev_get_platdata(&pdev->dev);
 
 	return xhci_plat_probe(pdev, sysdev, priv_match);
@@ -619,7 +618,13 @@ const struct dev_pm_ops xhci_plat_pm_ops = {
 EXPORT_SYMBOL_GPL(xhci_plat_pm_ops);
 
 #ifdef CONFIG_ACPI
+static const struct xhci_plat_priv xhci_plat_via_vl805 = {
+	.quirks = XHCI_LPM_SUPPORT | XHCI_TRB_OVERFETCH | XHCI_RESET_ON_RESUME,
+};
+
 static const struct acpi_device_id usb_xhci_acpi_match[] = {
+	/* VIA VL805 PCIe xHCI exposed as a platform device (e.g. RPi 4) */
+	{ "VIA3483", (kernel_ulong_t)&xhci_plat_via_vl805 },
 	/* XHCI-compliant USB Controller */
 	{ "PNP0D10", },
 	{ "PNP0D15", },

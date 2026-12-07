@@ -3,7 +3,9 @@
  * BCM2835 I2C controller driver
  */
 
+#include <linux/acpi.h>
 #include <linux/clk.h>
+#include <linux/property.h>
 #include <linux/clkdev.h>
 #include <linux/clk-provider.h>
 #include <linux/completion.h>
@@ -424,34 +426,37 @@ static int bcm2835_i2c_probe(struct platform_device *pdev)
 	if (IS_ERR(i2c_dev->regs))
 		return PTR_ERR(i2c_dev->regs);
 
-	mclk = devm_clk_get(&pdev->dev, NULL);
+	mclk = devm_clk_get_optional(&pdev->dev, NULL);
 	if (IS_ERR(mclk))
 		return dev_err_probe(&pdev->dev, PTR_ERR(mclk),
 				     "Could not get clock\n");
 
-	i2c_dev->bus_clk = bcm2835_i2c_register_div(&pdev->dev, mclk, i2c_dev);
-
-	if (IS_ERR(i2c_dev->bus_clk))
-		return dev_err_probe(&pdev->dev, PTR_ERR(i2c_dev->bus_clk),
-				     "Could not register clock\n");
-
-	ret = of_property_read_u32(pdev->dev.of_node, "clock-frequency",
-				   &bus_clk_rate);
-	if (ret < 0) {
-		dev_warn(&pdev->dev,
-			 "Could not read clock-frequency property\n");
-		bus_clk_rate = I2C_MAX_STANDARD_MODE_FREQ;
-	}
-
-	ret = clk_set_rate_exclusive(i2c_dev->bus_clk, bus_clk_rate);
+	ret = device_property_read_u32(&pdev->dev, "clock-frequency",
+				       &bus_clk_rate);
 	if (ret < 0)
-		return dev_err_probe(&pdev->dev, ret,
-				     "Could not set clock frequency\n");
+		bus_clk_rate = I2C_MAX_STANDARD_MODE_FREQ;
 
-	ret = clk_prepare_enable(i2c_dev->bus_clk);
-	if (ret) {
-		dev_err(&pdev->dev, "Couldn't prepare clock");
-		goto err_put_exclusive_rate;
+	if (mclk) {
+		i2c_dev->bus_clk = bcm2835_i2c_register_div(&pdev->dev, mclk, i2c_dev);
+		if (IS_ERR(i2c_dev->bus_clk))
+			return dev_err_probe(&pdev->dev, PTR_ERR(i2c_dev->bus_clk),
+					     "Could not register clock\n");
+
+		ret = clk_set_rate_exclusive(i2c_dev->bus_clk, bus_clk_rate);
+		if (ret < 0)
+			return dev_err_probe(&pdev->dev, ret,
+					     "Could not set clock frequency\n");
+
+		ret = clk_prepare_enable(i2c_dev->bus_clk);
+		if (ret) {
+			dev_err(&pdev->dev, "Couldn't prepare clock");
+			goto err_put_exclusive_rate;
+		}
+	} else {
+		/* ACPI fallback: 500 MHz core clock divided to bus_clk_rate */
+		u32 cdiv = (500000000u / bus_clk_rate) & 0xfffeu;
+		if (cdiv < 2u) cdiv = 2u;
+		bcm2835_i2c_writel(i2c_dev, BCM2835_I2C_DIV, cdiv);
 	}
 
 	i2c_dev->irq = platform_get_irq(pdev, 0);
@@ -472,10 +477,11 @@ static int bcm2835_i2c_probe(struct platform_device *pdev)
 	adap->owner = THIS_MODULE;
 	adap->class = I2C_CLASS_DEPRECATED;
 	snprintf(adap->name, sizeof(adap->name), "bcm2835 (%s)",
-		 of_node_full_name(pdev->dev.of_node));
+		 pdev->dev.of_node ? of_node_full_name(pdev->dev.of_node) : dev_name(&pdev->dev));
 	adap->algo = &bcm2835_i2c_algo;
 	adap->dev.parent = &pdev->dev;
 	adap->dev.of_node = pdev->dev.of_node;
+	ACPI_COMPANION_SET(&adap->dev, ACPI_COMPANION(&pdev->dev));
 	adap->quirks = of_device_get_match_data(&pdev->dev);
 
 	/*
@@ -495,9 +501,9 @@ static int bcm2835_i2c_probe(struct platform_device *pdev)
 err_free_irq:
 	free_irq(i2c_dev->irq, i2c_dev);
 err_disable_unprepare_clk:
-	clk_disable_unprepare(i2c_dev->bus_clk);
+	if (i2c_dev->bus_clk) clk_disable_unprepare(i2c_dev->bus_clk);
 err_put_exclusive_rate:
-	clk_rate_exclusive_put(i2c_dev->bus_clk);
+	if (i2c_dev->bus_clk) clk_rate_exclusive_put(i2c_dev->bus_clk);
 
 	return ret;
 }
@@ -506,8 +512,10 @@ static void bcm2835_i2c_remove(struct platform_device *pdev)
 {
 	struct bcm2835_i2c_dev *i2c_dev = platform_get_drvdata(pdev);
 
-	clk_rate_exclusive_put(i2c_dev->bus_clk);
-	clk_disable_unprepare(i2c_dev->bus_clk);
+	if (i2c_dev->bus_clk) {
+		clk_rate_exclusive_put(i2c_dev->bus_clk);
+		clk_disable_unprepare(i2c_dev->bus_clk);
+	}
 
 	free_irq(i2c_dev->irq, i2c_dev);
 	i2c_del_adapter(&i2c_dev->adapter);
@@ -520,12 +528,19 @@ static const struct of_device_id bcm2835_i2c_of_match[] = {
 };
 MODULE_DEVICE_TABLE(of, bcm2835_i2c_of_match);
 
+static const struct acpi_device_id bcm2835_i2c_acpi_match[] = {
+	{ "BCM2841", 0 },
+	{}
+};
+MODULE_DEVICE_TABLE(acpi, bcm2835_i2c_acpi_match);
+
 static struct platform_driver bcm2835_i2c_driver = {
 	.probe		= bcm2835_i2c_probe,
 	.remove		= bcm2835_i2c_remove,
 	.driver		= {
 		.name	= "i2c-bcm2835",
 		.of_match_table = bcm2835_i2c_of_match,
+		.acpi_match_table = ACPI_PTR(bcm2835_i2c_acpi_match),
 	},
 };
 module_platform_driver(bcm2835_i2c_driver);

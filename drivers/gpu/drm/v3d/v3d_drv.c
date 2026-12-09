@@ -16,6 +16,7 @@
  * shader dispatch).
  */
 
+#include <linux/acpi.h>
 #include <linux/clk.h>
 #include <linux/device.h>
 #include <linux/dma-mapping.h>
@@ -328,16 +329,27 @@ static int v3d_platform_drm_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, drm);
 
-	gen = (uintptr_t)of_device_get_match_data(dev);
+	gen = (uintptr_t)device_get_match_data(dev);
 	v3d->ver = gen;
 
-	ret = map_regs(v3d, &v3d->hub_regs, "hub");
-	if (ret)
-		return ret;
+	if (has_acpi_companion(dev)) {
+		/* _CRS lists the hub followed by the first core. */
+		v3d->hub_regs = devm_platform_ioremap_resource(pdev, 0);
+		if (IS_ERR(v3d->hub_regs))
+			return PTR_ERR(v3d->hub_regs);
 
-	ret = map_regs(v3d, &v3d->core_regs[0], "core0");
-	if (ret)
-		return ret;
+		v3d->core_regs[0] = devm_platform_ioremap_resource(pdev, 1);
+		if (IS_ERR(v3d->core_regs[0]))
+			return PTR_ERR(v3d->core_regs[0]);
+	} else {
+		ret = map_regs(v3d, &v3d->hub_regs, "hub");
+		if (ret)
+			return ret;
+
+		ret = map_regs(v3d, &v3d->core_regs[0], "core0");
+		if (ret)
+			return ret;
+	}
 
 	if (v3d->ver >= V3D_GEN_71) {
 		ret = map_regs(v3d, &v3d->sms_regs, "sms");
@@ -356,7 +368,8 @@ static int v3d_platform_drm_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, PTR_ERR(v3d->reset),
 				     "Failed to get reset control\n");
 
-	if (!v3d->reset) {
+	/* The ACPI device supplies _RST and manages the clock in _PR0. */
+	if (!v3d->reset && !has_acpi_companion(dev)) {
 		ret = map_regs(v3d, &v3d->bridge_regs, "bridge");
 		if (ret) {
 			dev_err(dev, "Failed to get bridge registers\n");
@@ -414,7 +427,7 @@ static int v3d_platform_drm_probe(struct platform_device *pdev)
 	v3d->ver = (V3D_GET_FIELD(ident1, V3D_HUB_IDENT1_TVER) * 10 +
 		    V3D_GET_FIELD(ident1, V3D_HUB_IDENT1_REV));
 	/* Make sure that the V3D tech version retrieved from the HW is equal
-	 * to the one advertised by the device tree.
+	 * to the one advertised by the firmware.
 	 */
 	WARN_ON(v3d->ver != gen);
 

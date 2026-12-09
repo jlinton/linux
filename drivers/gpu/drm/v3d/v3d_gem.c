@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0+
 /* Copyright (C) 2014-2018 Broadcom */
 
+#include <linux/acpi.h>
 #include <linux/device.h>
 #include <linux/dma-mapping.h>
 #include <linux/io.h>
@@ -102,10 +103,16 @@ v3d_reset_by_bridge(struct v3d_dev *v3d)
 static void
 v3d_reset_v3d(struct v3d_dev *v3d)
 {
-	if (v3d->reset)
+	if (has_acpi_companion(v3d->drm.dev)) {
+		int ret = device_reset_optional(v3d->drm.dev);
+
+		if (ret)
+			drm_err(&v3d->drm, "ACPI GPU reset failed: %d\n", ret);
+	} else if (v3d->reset) {
 		reset_control_reset(v3d->reset);
-	else
+	} else {
 		v3d_reset_by_bridge(v3d);
+	}
 
 	v3d_init_hw_state(v3d);
 }

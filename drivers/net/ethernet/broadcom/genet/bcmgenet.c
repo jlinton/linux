@@ -4228,7 +4228,7 @@ static void bcmgenet_shutdown(struct platform_device *pdev)
 }
 
 #ifdef CONFIG_PM_SLEEP
-static int bcmgenet_resume_noirq(struct device *d)
+static int bcmgenet_resume_clocks(struct device *d)
 {
 	struct net_device *dev = dev_get_drvdata(d);
 	struct bcmgenet_priv *priv = netdev_priv(dev);
@@ -4435,7 +4435,7 @@ static int bcmgenet_suspend(struct device *d)
 	return 0;
 }
 
-static int bcmgenet_suspend_noirq(struct device *d)
+static int bcmgenet_suspend_clocks(struct device *d)
 {
 	struct net_device *dev = dev_get_drvdata(d);
 	struct bcmgenet_priv *priv = netdev_priv(dev);
@@ -4459,18 +4459,47 @@ static int bcmgenet_suspend_noirq(struct device *d)
 
 	return 0;
 }
+
+/*
+ * ACPI powers down the MAC after ->suspend_late() and restores it before
+ * ->resume_early(). Register accesses with the MAC clocks off can hang the
+ * bus. Keep the noirq callbacks for systems where the driver owns the clocks.
+ */
+static int bcmgenet_suspend_late(struct device *d)
+{
+	return has_acpi_companion(d) ? bcmgenet_suspend_clocks(d) : 0;
+}
+
+static int bcmgenet_suspend_noirq(struct device *d)
+{
+	return has_acpi_companion(d) ? 0 : bcmgenet_suspend_clocks(d);
+}
+
+static int bcmgenet_resume_noirq(struct device *d)
+{
+	return has_acpi_companion(d) ? 0 : bcmgenet_resume_clocks(d);
+}
+
+static int bcmgenet_resume_early(struct device *d)
+{
+	return has_acpi_companion(d) ? bcmgenet_resume_clocks(d) : 0;
+}
 #else
 #define bcmgenet_suspend	NULL
+#define bcmgenet_suspend_late	NULL
 #define bcmgenet_suspend_noirq	NULL
 #define bcmgenet_resume		NULL
 #define bcmgenet_resume_noirq	NULL
+#define bcmgenet_resume_early	NULL
 #endif /* CONFIG_PM_SLEEP */
 
 static const struct dev_pm_ops bcmgenet_pm_ops = {
 	.suspend	= bcmgenet_suspend,
+	.suspend_late	= bcmgenet_suspend_late,
 	.suspend_noirq	= bcmgenet_suspend_noirq,
 	.resume		= bcmgenet_resume,
 	.resume_noirq	= bcmgenet_resume_noirq,
+	.resume_early	= bcmgenet_resume_early,
 };
 
 static const struct acpi_device_id genet_acpi_match[] = {

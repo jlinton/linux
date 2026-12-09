@@ -15,6 +15,7 @@
 #include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
+#include <linux/pm_wakeirq.h>
 #include <linux/usb/phy.h>
 #include <linux/slab.h>
 #include <linux/acpi.h>
@@ -173,6 +174,14 @@ int xhci_plat_probe(struct platform_device *pdev, struct device *sysdev, const s
 	irq = platform_get_irq(pdev, 0);
 	if (irq < 0)
 		return irq;
+
+	/* Firmware can declare the controller interrupt as a system wake IRQ. */
+	res = platform_get_resource(pdev, IORESOURCE_IRQ, 0);
+	if (res && (res->flags & IORESOURCE_IRQ_WAKECAPABLE)) {
+		ret = devm_pm_set_wake_irq(&pdev->dev, irq);
+		if (ret)
+			dev_warn(&pdev->dev, "failed to register wake IRQ: %d\n", ret);
+	}
 
 	if (!sysdev)
 		sysdev = &pdev->dev;

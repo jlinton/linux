@@ -40,6 +40,7 @@ struct vmamp_shmem {
 	u8 *my_queue;
 	u8 *peer_queue;
 	bool masked_notif;
+	bool noncoherent;
 	u16 size_queue_elements;
 	u16 num_queue_elements;
 	u8 num_notif;
@@ -171,6 +172,9 @@ static inline int vmamp_shmem_send(struct vmamp_shmem *shmem, void *buf, size_t 
 		return -EAGAIN;
 
 	memcpy(shmem->my_queue + shmem->size_queue_elements * tail, buf, size);
+	/* Publish the entry before the tail reaches a noncoherent peer. */
+	if (shmem->noncoherent)
+		wmb();
 	set_queue_tail(myqh, next_tail);
 	return 0;
 }
@@ -190,7 +194,12 @@ static inline int vmamp_shmem_recv(struct vmamp_shmem *shmem, void *buf, size_t 
 	if (unlikely(head == get_queue_tail(peerqh)))
 		return -EAGAIN;
 
+	if (shmem->noncoherent)
+		rmb();
 	memcpy(buf, shmem->peer_queue + shmem->size_queue_elements * head, size);
+	/* Finish reading the entry before the peer can reuse it. */
+	if (shmem->noncoherent)
+		mb();
 	set_queue_head(myqh, next_entry(head, shmem->num_queue_elements));
 	return 0;
 }
@@ -219,6 +228,8 @@ static inline int vmamp_shmem_queue_init(struct vmamp_shmem *shmem)
 	/* Publish initialized head/tail before marking queue READY */
 	set_queue_head(myqh, 0);
 	set_queue_tail(myqh, 0);
+	if (shmem->noncoherent)
+		wmb();
 	set_queue_status(myqh, VMAMP_SHMEM_QUEUE_STATE_READY);
 
 	retries = 0;

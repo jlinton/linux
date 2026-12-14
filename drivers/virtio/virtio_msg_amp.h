@@ -48,6 +48,7 @@ struct virtio_msg_amp {
 	struct device *dev;
 	struct virtio_msg_amp_ops *ops;
 	struct vmamp_shmem shmem;
+	const struct resource *display_aperture;
 	spinlock_t tx_lock; /* Serialize send operation */
 
 	struct virtio_msg_amp_device devs[VMA_MAX_DEVS];

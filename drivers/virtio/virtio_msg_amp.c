@@ -179,6 +179,7 @@ static int register_vmadev(struct virtio_msg_amp *vmamp, u16 dev_id)
 
 	vmdev->dev_id = dev_id;
 	vmdev->bus_data = vmamp;
+	vmdev->display_aperture = vmamp->display_aperture;
 	vmdev->ops = &virtio_msg_amp_ops;
 	vmdev->vdev.dev.parent = vmamp->dev;
 	init_completion(&vmadev->rdata.completion);

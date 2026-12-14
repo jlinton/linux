@@ -20,6 +20,7 @@
 #define TOKEN_FIXED	1
 
 struct reserved_mem;
+struct resource;
 struct virtio_msg_device;
 
 /*
@@ -46,6 +47,7 @@ struct virtio_msg_device {
 	struct virtio_msg_ops *ops;
 	const char *bus_name;
 	void *bus_data;
+	const struct resource *display_aperture;
 	u32 generation_count;
 	u32 config_size;
 	u16 msg_size;

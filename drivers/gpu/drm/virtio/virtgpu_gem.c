@@ -39,7 +39,17 @@ static int virtio_gpu_gem_create(struct drm_file *file,
 	int ret;
 	u32 handle;
 
-	ret = virtio_gpu_object_create(vgdev, params, &obj, NULL);
+	if (vgdev->has_boot_framebuffer) {
+		ret = virtio_gpu_vram_create(vgdev, params, &obj);
+		if (ret)
+			return ret;
+		obj->host3d_blob = true;
+		obj->dumb = true;
+		obj->blob_mem = params->blob_mem;
+		obj->blob_flags = params->blob_flags;
+	} else {
+		ret = virtio_gpu_object_create(vgdev, params, &obj, NULL);
+	}
 	if (ret < 0)
 		return ret;
 
@@ -81,7 +91,12 @@ int virtio_gpu_mode_dumb_create(struct drm_file *file_priv,
 	params.size = args->size;
 	params.dumb = true;
 
-	if (vgdev->has_resource_blob && !vgdev->has_virgl_3d) {
+	if (vgdev->has_boot_framebuffer) {
+		params.blob_mem = VIRTGPU_BLOB_MEM_HOST3D;
+		params.blob_flags = VIRTGPU_BLOB_FLAG_USE_MAPPABLE |
+				    VIRTGPU_BLOB_FLAG_USE_SHAREABLE;
+		params.blob = true;
+	} else if (vgdev->has_resource_blob && !vgdev->has_virgl_3d) {
 		params.blob_mem = VIRTGPU_BLOB_MEM_GUEST;
 		params.blob_flags = VIRTGPU_BLOB_FLAG_USE_SHAREABLE;
 		params.blob = true;

@@ -287,6 +287,7 @@ struct virtio_gpu_device {
 	bool has_resource_assign_uuid;
 	bool has_resource_blob;
 	bool has_host_visible;
+	bool has_boot_framebuffer;
 	bool has_context_init;
 	bool has_blob_alignment;
 	bool hibernated;

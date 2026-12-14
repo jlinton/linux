@@ -19,11 +19,14 @@
 
 #include <linux/bits.h>
 #include <linux/err.h>
+#include <linux/ioport.h>
 #include <linux/list.h>
 #include <linux/slab.h>
 #include <linux/virtio.h>
 #include <linux/virtio_config.h>
 #include <linux/virtio_ring.h>
+#include <uapi/linux/virtio_gpu.h>
+#include <uapi/linux/virtio_ids.h>
 #include <uapi/linux/virtio_msg.h>
 
 #include "virtio_msg_internal.h"
@@ -574,6 +577,21 @@ static void virtio_msg_release_dev(struct device *_d)
 		vmdev->ops->release(vmdev);
 }
 
+static bool virtio_msg_get_shm_region(struct virtio_device *vdev,
+				      struct virtio_shm_region *region, u8 id)
+{
+	struct virtio_msg_device *vmdev = to_virtio_msg_device(vdev);
+	const struct resource *aperture = vmdev->display_aperture;
+
+	if (!aperture || vdev->id.device != VIRTIO_ID_GPU ||
+	    id != VIRTIO_GPU_SHM_ID_HOST_VISIBLE)
+		return false;
+
+	region->addr = aperture->start;
+	region->len = resource_size(aperture);
+	return true;
+}
+
 static struct virtio_config_ops virtio_msg_config_ops = {
 	.get			= virtio_msg_get,
 	.set			= virtio_msg_set,
@@ -586,6 +604,7 @@ static struct virtio_config_ops virtio_msg_config_ops = {
 	.get_features		= virtio_msg_get_features,
 	.finalize_features	= virtio_msg_finalize_features,
 	.bus_name		= virtio_msg_bus_name,
+	.get_shm_region		= virtio_msg_get_shm_region,
 };
 
 /**

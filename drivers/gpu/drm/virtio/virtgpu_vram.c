@@ -2,6 +2,7 @@
 #include "virtgpu_drv.h"
 
 #include <linux/dma-mapping.h>
+#include <linux/io.h>
 
 static DEFINE_MUTEX(map_lock);
 
@@ -167,6 +168,19 @@ static int virtio_gpu_vram_map(struct virtio_gpu_object *bo)
 
 	if (ret)
 		return ret;
+
+	if (vgdev->has_boot_framebuffer) {
+		void __iomem *pixels = ioremap_wc(vram->vram_node.start,
+						  vram->vram_node.size);
+
+		if (!pixels) {
+			ret = -ENOMEM;
+			goto err_remove_node;
+		}
+		memset_io(pixels, 0, vram->vram_node.size);
+		wmb();
+		iounmap(pixels);
+	}
 
 	objs = virtio_gpu_array_alloc(1);
 	if (!objs) {

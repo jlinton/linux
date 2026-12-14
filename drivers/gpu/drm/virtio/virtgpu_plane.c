@@ -272,8 +272,12 @@ static void virtio_gpu_primary_plane_update(struct drm_plane *plane,
 		return;
 
 	bo = gem_to_virtio_gpu_obj(plane->state->fb->obj[0]);
-	if (bo->dumb)
+	if (vgdev->has_boot_framebuffer && bo->host3d_blob) {
+		/* Drain ARM write-combined stores before changing scanout. */
+		wmb();
+	} else if (bo->dumb) {
 		virtio_gpu_update_dumb_bo(vgdev, plane->state, &rect);
+	}
 
 	if (plane->state->fb != old_state->fb ||
 	    plane->state->src_w != old_state->src_w ||
@@ -462,7 +466,8 @@ static void virtio_gpu_cursor_plane_update(struct drm_plane *plane,
 		handle = 0;
 	}
 
-	if (bo && bo->dumb && (plane->state->fb != old_state->fb)) {
+	if (bo && bo->dumb && !(vgdev->has_boot_framebuffer && bo->host3d_blob) &&
+	    plane->state->fb != old_state->fb) {
 		/* new cursor -- update & wait */
 		struct virtio_gpu_object_array *objs;
 

@@ -5,6 +5,7 @@
 #include <linux/delay.h>
 #include <linux/dma-map-ops.h>
 #include <linux/io.h>
+#include <linux/ioport.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <acpi/pcc.h>
@@ -127,7 +128,7 @@ static int vmsg_pcc_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct vmsg_pcc *bus;
-	struct resource *ram;
+	struct resource *ram, *display;
 	u32 tx, rx = MAX_PCC_SUBSPACES;
 	int ret;
 
@@ -150,6 +151,15 @@ static int vmsg_pcc_probe(struct platform_device *pdev)
 	ram = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	if (!ram || resource_size(ram) < sizeof(*bus->amp.shmem.layout))
 		return -EINVAL;
+
+	if (device_property_read_bool(dev, "boot-framebuffer-shared")) {
+		display = platform_get_resource(pdev, IORESOURCE_MEM, 1);
+		if (!display || display->end < display->start ||
+		    !PAGE_ALIGNED(display->start) || !PAGE_ALIGNED(resource_size(display)) ||
+		    resource_overlaps(display, ram))
+			return -EINVAL;
+		bus->amp.display_aperture = display;
+	}
 
 	bus->amp.dev = dev;
 	bus->amp.ops = &vmsg_pcc_ops;

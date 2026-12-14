@@ -108,7 +108,9 @@ static int virtio_gpu_probe(struct virtio_device *vdev)
 	if (ret)
 		goto err_deinit;
 
-	drm_client_setup(vdev->priv, NULL);
+	/* The shmem fbdev helper cannot map the firmware display aperture. */
+	if (!((struct virtio_gpu_device *)dev->dev_private)->has_boot_framebuffer)
+		drm_client_setup(dev, NULL);
 
 	return 0;
 

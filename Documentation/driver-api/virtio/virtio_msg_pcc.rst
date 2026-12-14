@@ -26,6 +26,12 @@ at the AMP layout header. Keep it separate from PCC header regions. Set
 _CCA to Zero for a noncoherent peer. The driver maps noncoherent AMP RAM
 write-combining and coherent AMP RAM write-back.
 
+For a display that replaces the boot framebuffer, set "boot-framebuffer-shared"
+to One and supply the reserved display aperture as the second memory resource
+in _CRS. The aperture must contain the boot framebuffer. The transport exposes
+it to virtio-gpu as its host-visible shared memory region. Linux detaches the
+firmware framebuffer driver before claiming the aperture.
+
 Command zero signals that the receiver should drain its queue. Kicks may
 coalesce. The command has no payload and the peer must signal completion
 within one second. A failed transmit stops further doorbells until reprobe.

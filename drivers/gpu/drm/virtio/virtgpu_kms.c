@@ -32,6 +32,9 @@
 #include <drm/drm_managed.h>
 #include <drm/drm_print.h>
 
+#include <linux/aperture.h>
+#include <linux/property.h>
+
 #include "virtgpu_drv.h"
 
 static void virtio_gpu_config_changed_work_func(struct work_struct *work)
@@ -221,6 +224,16 @@ int virtio_gpu_init(struct virtio_device *vdev, struct drm_device *dev)
 
 	if (virtio_get_shm_region(vgdev->vdev, &vgdev->host_visible_region,
 				  VIRTIO_GPU_SHM_ID_HOST_VISIBLE)) {
+		vgdev->has_boot_framebuffer =
+			device_property_read_bool(dev->dev, "boot-framebuffer-shared");
+		if (vgdev->has_boot_framebuffer) {
+			ret = aperture_remove_conflicting_devices(vgdev->host_visible_region.addr,
+								  vgdev->host_visible_region.len,
+								  dev->driver->name);
+			if (ret)
+				goto err_vqs;
+		}
+
 		if (!devm_request_mem_region(&vgdev->vdev->dev,
 					     vgdev->host_visible_region.addr,
 					     vgdev->host_visible_region.len,
